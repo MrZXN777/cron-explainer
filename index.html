@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cron Explainer</title>
+<style>
+:root{--bg:#0a0e14;--pnl:#111a24;--pnl2:#0d141c;--line:#1f2d3a;--fg:#e6f0f7;--dim:#8299ab;--neon:#39ff14;--cyan:#00e5ff;--red:#ff3b6b;--amber:#ffb020}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#12202c,var(--bg));color:var(--fg);font:15px/1.55 ui-sans-serif,system-ui,Segoe UI,Roboto,sans-serif;min-height:100vh}
+.wrap{max-width:800px;margin:0 auto;padding:28px 18px 60px}
+header.top{display:flex;align-items:center;gap:12px}header.top h1{font:700 1.5rem/1 ui-monospace,Menlo,Consolas,monospace;margin:0}
+.tag{color:var(--dim);margin:4px 0 22px}
+.card{background:linear-gradient(180deg,var(--pnl),var(--pnl2));border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+label{display:block;font-size:.72rem;letter-spacing:.08em;text-transform:uppercase;color:var(--cyan);margin:0 0 6px}
+#cron{width:100%;background:#070d13;border:1px solid var(--line);color:var(--neon);border-radius:12px;padding:14px;font:1.3rem ui-monospace,Menlo,Consolas,monospace;text-align:center;letter-spacing:.15em;outline:none}
+#cron:focus{border-color:var(--cyan)}
+.human{font-size:1.25rem;color:var(--fg);text-align:center;padding:8px 0}
+.fields{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:10px}
+.f{background:#070d13;border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center}
+.f .n{font-size:.62rem;color:var(--dim);text-transform:uppercase}
+.f .v{font:700 1rem ui-monospace,monospace;color:var(--cyan)}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.chip{cursor:pointer;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.76rem;color:var(--dim)}.chip:hover{border-color:var(--cyan);color:var(--cyan)}
+.next div{font:.86rem ui-monospace,monospace;color:var(--neon);border-bottom:1px solid var(--line);padding:5px 0}
+.err{color:var(--red)}
+.foot{color:var(--dim);font-size:.78rem;text-align:center;margin-top:30px}.foot a{color:var(--cyan)}
+::selection{background:var(--cyan);color:#04120b}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><span style="font-size:1.6rem">⏰</span><h1>Cron Explainer</h1></header>
+  <p class="tag">Turn cron expressions into plain English, with a preview of the next runs.</p>
+  <div class="card">
+    <label>Cron expression (min hour day-of-month month day-of-week)</label>
+    <input id="cron" value="0 9 * * 1-5" oninput="go()">
+    <div class="fields" id="fields"></div>
+    <div class="presets" id="presets"></div>
+  </div>
+  <div class="card"><label>Meaning</label><div class="human" id="human">—</div><div class="err" id="err"></div></div>
+  <div class="card"><label>Next 5 runs</label><div class="next" id="next"></div></div>
+  <p class="foot">Standard 5-field cron · <a href="https://github.com/MrZXN777/cron-explainer">source</a></p>
+</div>
+<script>
+const DOW=["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const MON=["","January","February","March","April","May","June","July","August","September","October","November","December"];
+const cron=document.getElementById('cron');
+const presets=[["Every minute","* * * * *"],["Hourly","0 * * * *"],["Daily 9am","0 9 * * *"],["Weekdays 9am","0 9 * * 1-5"],["Every 15 min","*/15 * * * *"],["Monthly 1st","0 0 1 * *"],["Sundays midnight","0 0 * * 0"]];
+const pc=document.getElementById('presets');
+presets.forEach(([l,v])=>{const s=document.createElement('span');s.className='chip';s.textContent=l;s.onclick=()=>{cron.value=v;go();};pc.appendChild(s);});
+function part(desc,field,names){
+  if(field==='*')return null;
+  if(field.startsWith('*/'))return `every ${field.slice(2)} ${desc}`;
+  const fmt=x=>names?names[+x]||x:x;
+  if(field.includes('-')){const[a,b]=field.split('-');return `${desc} ${fmt(a)} through ${fmt(b)}`;}
+  if(field.includes(','))return `${desc} ${field.split(',').map(fmt).join(', ')}`;
+  return `${desc} ${fmt(field)}`;
+}
+function explain(m,h,dom,mon,dow){
+  let time;
+  if(m==='*'&&h==='*')time='every minute';
+  else if(m.startsWith('*/')&&h==='*')time=`every ${m.slice(2)} minutes`;
+  else if(h==='*')time=`at minute ${m} of every hour`;
+  else if(m!=='*'&&h!=='*'&&!/[*/,-]/.test(m+h))time=`at ${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+  else time=`at ${part('minute',m)||'every minute'}, ${part('hour',h)||'every hour'}`;
+  const bits=[];
+  const pdom=part('on day-of-month',dom); if(pdom)bits.push(pdom);
+  const pmon=part('in',mon,MON); if(pmon)bits.push(pmon);
+  const pdow=part('on',dow,DOW); if(pdow)bits.push(pdow);
+  return time+(bits.length?', '+bits.join(', '):', every day');
+}
+function match(val,f){ // f is one cron field, val is number
+  if(f==='*')return true;
+  return f.split(',').some(tok=>{
+    let step=1,range=tok;
+    if(tok.includes('/')){[range,step]=tok.split('/');step=+step;}
+    let lo,hi;
+    if(range==='*'){lo=-Infinity;hi=Infinity;}
+    else if(range.includes('-')){[lo,hi]=range.split('-').map(Number);}
+    else {lo=hi=+range;}
+    if(val<lo||val>hi)return false;
+    if(range==='*')return true;
+    return (val-(lo===-Infinity?0:lo))%step===0;
+  });
+}
+function nextRuns(f){
+  const [m,h,dom,mon,dow]=f;
+  const out=[]; let d=new Date(); d.setSeconds(0,0); d.setMinutes(d.getMinutes()+1);
+  for(let i=0;i<527040&&out.length<5;i++){
+    if(match(d.getMinutes(),m)&&match(d.getHours(),h)&&match(d.getDate(),dom)&&match(d.getMonth()+1,mon)&&match(d.getDay(),dow))
+      out.push(new Date(d));
+    d.setMinutes(d.getMinutes()+1);
+  }
+  return out;
+}
+function go(){
+  const parts=cron.value.trim().split(/\s+/);
+  const err=document.getElementById('err');
+  const names=["minute","hour","day-of-month","month","day-of-week"];
+  document.getElementById('fields').innerHTML=names.map((n,i)=>`<div class="f"><div class="n">${n}</div><div class="v">${parts[i]||'?'}</div></div>`).join('');
+  if(parts.length!==5){err.textContent='⚠ Need exactly 5 fields.';document.getElementById('human').textContent='—';document.getElementById('next').innerHTML='';return;}
+  err.textContent='';
+  try{
+    document.getElementById('human').textContent=explain(...parts);
+    const runs=nextRuns(parts);
+    document.getElementById('next').innerHTML=runs.length?runs.map(d=>`<div>${d.toLocaleString(undefined,{weekday:'short',year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</div>`).join(''):'<div style="color:var(--dim)">no runs in the next year</div>';
+  }catch(e){err.textContent='⚠ '+e.message;}
+}
+go();
+</script>
+</body>
+</html>
